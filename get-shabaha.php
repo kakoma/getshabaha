@@ -18,9 +18,9 @@ define('SHB_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('SHB_PLUGIN_URL', plugin_dir_url(__FILE__));
 
 // Autoload classes
+// Autoload classes
 spl_autoload_register(function ($class) {
     $prefix = 'SHB_';
-    $base_dir = SHB_PLUGIN_DIR . 'includes/';
     
     $len = strlen($prefix);
     if (strncmp($prefix, $class, $len) !== 0) {
@@ -28,6 +28,19 @@ spl_autoload_register(function ($class) {
     }
     
     $relative_class = substr($class, $len);
+    
+    // Determine directory based on class name
+    // Admin classes (SHB_Admin_*) go to admin/
+    // All other classes go to includes/
+    if (strpos($relative_class, 'Admin_') === 0) {
+        $base_dir = SHB_PLUGIN_DIR . 'admin/';
+    } else {
+        $base_dir = SHB_PLUGIN_DIR . 'includes/';
+    }
+    
+    // Convert class name to file name
+    // Example: SHB_Admin_Dashboard → class-admin-dashboard.php
+    // Example: SHB_Wallet_Manager → class-wallet-manager.php
     $file = $base_dir . 'class-' . strtolower(str_replace('_', '-', $relative_class)) . '.php';
     
     if (file_exists($file)) {
