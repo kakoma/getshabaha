@@ -57,6 +57,15 @@ function sbh_init() {
 }
 add_action('plugins_loaded', 'sbh_init');
 
+add_action('admin_init', 'sbh_save_settings_handler');
+function sbh_save_settings_handler() {
+    if (isset($_POST['sbh_save_settings'])) {
+        check_admin_referer('sbh_save_settings');
+        
+        update_option('sbh_enable_email_notifications', isset($_POST['enable_email_notifications']));
+        update_option('sbh_test_mode', isset($_POST['test_mode']));
+    }
+}
 // Activation hook - create necessary tables
 register_activation_hook(__FILE__, 'sbh_activate');
 function sbh_activate() {
