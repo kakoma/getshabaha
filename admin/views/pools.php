@@ -117,12 +117,21 @@
                         <td>
                             $<?php echo number_format($pool->remaining_amount, 2); ?>
                             <small>(<?php echo round(($pool->remaining_amount / $pool->total_pool_amount) * 100); ?>%)</small>
-                        </td>
-                        <td>
-                            <span class="sbh-status sbh-status-<?php echo $pool->status; ?>">
-                                <?php echo ucfirst($pool->status); ?>
-                            </span>
-                        </td>
+                        </td><td>
+    <?php if ($pool->status === 'pending_auth'): ?>
+        <span style="background: #ffc107; color: #000; padding: 4px 12px; border-radius: 12px; font-size: 12px;">
+            Pending Authorization
+        </span>
+        <br>
+        <small><a href="<?php echo admin_url('admin.php?page=shabaha-pools&authorize_pool=' . $pool->id); ?>">
+            Authorize Now
+        </a></small>
+    <?php else: ?>
+        <span class="sbh-status sbh-status-<?php echo $pool->status; ?>">
+            <?php echo ucfirst($pool->status); ?>
+        </span>
+    <?php endif; ?>
+</td>
                         <td><?php echo date('Y-m-d', strtotime($pool->created_at)); ?></td>
                     </tr>
                 <?php endforeach; ?>

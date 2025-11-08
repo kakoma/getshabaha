@@ -158,8 +158,24 @@ class SHB_Conversion_Engine {
         
         // TODO: Get access token (this would require OAuth flow)
         // For hackathon demo, we'll simulate or use pre-configured token
-        $access_token = get_option('sbh_funder_access_token_' . $pool->funder_id);
-        
+// Get stored access token from pool
+$grant_manager = new SHB_Grant_Manager();
+
+if (!$grant_manager->pool_has_valid_grant($pool_id)) {
+    $wpdb->update(
+        $wpdb->prefix . 'sbh_transactions',
+        ['status' => 'pending_auth'],
+        ['id' => $transaction_id]
+    );
+    
+    return [
+        'success' => false,
+        'message' => 'Pool authorization expired. Please contact the funder to re-authorize.',
+        'transaction_id' => $transaction_id
+    ];
+}
+
+$access_token = $grant_manager->get_pool_access_token($pool_id);        
         if (!$access_token) {
             // For now, mark as pending_auth
             $wpdb->update(

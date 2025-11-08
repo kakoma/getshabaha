@@ -62,7 +62,8 @@ function sbh_init() {
     $wallet_manager = new SHB_Wallet_Manager();
     $conversion_engine = new SHB_Conversion_Engine();
     $milestone_handler = new SHB_Milestone_Handler();
-    
+    $grant_manager = new SHB_Grant_Manager();
+
     // Admin interface
     if (is_admin()) {
         $admin_dashboard = new SHB_Admin_Dashboard();
@@ -115,6 +116,9 @@ function sbh_activate() {
         points_to_currency_rate decimal(10,4) NOT NULL,
         total_pool_amount decimal(10,2) NOT NULL,
         remaining_amount decimal(10,2) NOT NULL,
+        access_token TEXT NULL AFTER remaining_amount,
+        grant_id VARCHAR(255) NULL AFTER access_token,
+        grant_expires_at DATETIME NULL AFTER grant_id,
         status varchar(20) DEFAULT 'active',
         created_at datetime DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id)

@@ -148,72 +148,108 @@ class SHB_Admin_Dashboard {
     /**
      * Render pools page
      */
-    public function render_pools() {
-        global $wpdb;
+public function render_pools() {
+    global $wpdb;
+    
+    // Handle form submission
+    if (isset($_POST['sbh_create_pool'])) {
+        check_admin_referer('sbh_create_pool');
         
-        // Handle form submission
-        if (isset($_POST['sbh_create_pool'])) {
-            check_admin_referer('sbh_create_pool');
-            
-            $funder_id = intval($_POST['funder_id']);
-            $course_id = intval($_POST['course_id']);
-            $rate = floatval($_POST['points_to_currency_rate']);
-            $amount = floatval($_POST['total_pool_amount']);
-            
-            $pool_id = $wpdb->insert(
-                $wpdb->prefix . 'sbh_funding_pools',
-                [
-                    'funder_id' => $funder_id,
-                    'course_id' => $course_id,
-                    'points_to_currency_rate' => $rate,
-                    'total_pool_amount' => $amount,
-                    'remaining_amount' => $amount,
-                    'status' => 'active'
-                ],
-                ['%d', '%d', '%f', '%f', '%f', '%s']
-            );
-            
-            // Add milestones
-            if ($pool_id && isset($_POST['milestones'])) {
-                foreach ($_POST['milestones'] as $milestone) {
-                    $wpdb->insert(
-                        $wpdb->prefix . 'sbh_milestones',
-                        [
-                            'pool_id' => $pool_id,
-                            'milestone_type' => 'points',
-                            'milestone_value' => $milestone['points'],
-                            'points_required' => intval($milestone['points']),
-                            'description' => sanitize_text_field($milestone['description'])
-                        ],
-                        ['%d', '%s', '%s', '%d', '%s']
-                    );
-                }
+        $funder_id = intval($_POST['funder_id']);
+        $course_id = intval($_POST['course_id']);
+        $rate = floatval($_POST['points_to_currency_rate']);
+        $amount = floatval($_POST['total_pool_amount']);
+        
+        $pool_id = $wpdb->insert(
+            $wpdb->prefix . 'sbh_funding_pools',
+            [
+                'funder_id' => $funder_id,
+                'course_id' => $course_id,
+                'points_to_currency_rate' => $rate,
+                'total_pool_amount' => $amount,
+                'remaining_amount' => $amount,
+                'status' => 'pending_auth' // Changed from 'active'
+            ],
+            ['%d', '%d', '%f', '%f', '%f', '%s']
+        );
+        
+        // Add milestones
+        if ($pool_id && isset($_POST['milestones'])) {
+            foreach ($_POST['milestones'] as $milestone) {
+                $wpdb->insert(
+                    $wpdb->prefix . 'sbh_milestones',
+                    [
+                        'pool_id' => $pool_id,
+                        'milestone_type' => 'points',
+                        'milestone_value' => $milestone['points'],
+                        'points_required' => intval($milestone['points']),
+                        'description' => sanitize_text_field($milestone['description'])
+                    ],
+                    ['%d', '%s', '%s', '%d', '%s']
+                );
             }
-            
-            echo '<div class="notice notice-success"><p>Funding pool created successfully!</p></div>';
         }
         
-        $pools = $wpdb->get_results(
-            "SELECT p.*, f.funder_name, c.post_title as course_name 
-            FROM {$wpdb->prefix}sbh_funding_pools p
-            LEFT JOIN {$wpdb->prefix}sbh_funders f ON p.funder_id = f.id
-            LEFT JOIN {$wpdb->posts} c ON p.course_id = c.ID
-            ORDER BY p.created_at DESC"
-        );
+        // Initiate grant request
+        $grant_manager = new SHB_Grant_Manager();
         
-        $funders = $wpdb->get_results(
-            "SELECT * FROM {$wpdb->prefix}sbh_funders"
-        );
+        // Get funder wallet
+        $funder = $wpdb->get_row($wpdb->prepare(
+            "SELECT wallet_address FROM {$wpdb->prefix}sbh_funders WHERE id = %d",
+            $funder_id
+        ));
         
-        $courses = get_posts([
-            'post_type' => 'sfwd-courses',
-            'posts_per_page' => -1,
-            'orderby' => 'title',
-            'order' => 'ASC'
-        ]);
-        
-        include SHB_PLUGIN_DIR . 'admin/views/pools.php';
+        if ($funder) {
+            $grant_result = $grant_manager->request_grant($funder->wallet_address, $pool_id, $amount);
+            
+            if ($grant_result['success']) {
+                // Redirect to authorization
+                wp_redirect($grant_result['redirect_url']);
+                exit;
+            } else {
+                echo '<div class="notice notice-error"><p>Pool created but authorization failed: ' . $grant_result['message'] . '</p></div>';
+            }
+        }
     }
+    
+    // Handle grant success message
+    if (isset($_GET['grant_success']) && isset($_GET['pool_id'])) {
+        $pool_id = intval($_GET['pool_id']);
+        
+        // Update pool to active
+        $wpdb->update(
+            $wpdb->prefix . 'sbh_funding_pools',
+            ['status' => 'active'],
+            ['id' => $pool_id],
+            ['%s'],
+            ['%d']
+        );
+        
+        echo '<div class="notice notice-success"><p>Funding pool authorized successfully! Students can now claim rewards.</p></div>';
+    }
+    
+    // Rest of the function...
+    $pools = $wpdb->get_results(
+        "SELECT p.*, f.funder_name, c.post_title as course_name 
+        FROM {$wpdb->prefix}sbh_funding_pools p
+        LEFT JOIN {$wpdb->prefix}sbh_funders f ON p.funder_id = f.id
+        LEFT JOIN {$wpdb->posts} c ON p.course_id = c.ID
+        ORDER BY p.created_at DESC"
+    );
+    
+    $funders = $wpdb->get_results(
+        "SELECT * FROM {$wpdb->prefix}sbh_funders"
+    );
+    
+    $courses = get_posts([
+        'post_type' => 'sfwd-courses',
+        'posts_per_page' => -1,
+        'orderby' => 'title',
+        'order' => 'ASC'
+    ]);
+    
+    include SHB_PLUGIN_DIR . 'admin/views/pools.php';
+}
     
     /**
      * Render transactions page
