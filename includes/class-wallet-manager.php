@@ -167,225 +167,255 @@ class SHB_Wallet_Manager {
         return array_diff($user_ids, $users_with_wallets);
     }
     
-    /**
-     * Shortcode to display wallet info and conversion options
-     * Usage: [shabaha_wallet]
-     */
-    public function wallet_shortcode($atts) {
-        if (!is_user_logged_in()) {
-            return '<p>Please log in to view your wallet.</p>';
-        }
+/**
+ * Shortcode to display wallet info and conversion options
+ * Usage: [shabaha_wallet]
+ */
+public function wallet_shortcode($atts) {
+    if (!is_user_logged_in()) {
+        return '<p>Please log in to view your wallet.</p>';
+    }
+    
+    $user_id = get_current_user_id();
+    $wallet_address = $this->get_user_wallet($user_id);
+    
+    // Force fresh point retrieval
+    $user_points = 0;
+    if (function_exists('gamipress_get_user_points')) {
+        $user_points = intval(gamipress_get_user_points($user_id, 'shabaha-point'));
+    }
+    
+    // Debug: Log the points
+    error_log("SHB Shortcode Debug - User ID: {$user_id}, Points: {$user_points}");
+    
+    ob_start();
+    ?>
+    <div class="sbh-wallet-widget" style="background: #fff; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+        <h2 style="margin-top: 0;">💰 Your Shabaha Wallet</h2>
         
-        $user_id = get_current_user_id();
-        $wallet_address = $this->get_user_wallet($user_id);
-        $user_points = gamipress_get_user_points($user_id, '');
-        
-        ob_start();
-        ?>
-        <div class="sbh-wallet-widget" style="background: #fff; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
-            <h2 style="margin-top: 0;">💰 Your Shabaha Wallet</h2>
-            
-            <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
-                <div style="font-size: 14px; opacity: 0.9;">Current Balance</div>
-                <div style="font-size: 36px; font-weight: bold; margin: 10px 0;">
-                    <?php echo number_format($user_points); ?> Points
-                </div>
-                
-                <?php
-                // Calculate money value
-                global $wpdb;
-                $active_pool = $wpdb->get_row(
-                    "SELECT * FROM {$wpdb->prefix}sbh_funding_pools 
-                    WHERE status = 'active' 
-                    AND remaining_amount > 0 
-                    ORDER BY id DESC LIMIT 1"
-                );
-                
-                if ($active_pool) {
-                    $money_value = $user_points * $active_pool->points_to_currency_rate;
-                    echo '<div style="font-size: 18px; opacity: 0.9;">≈ $' . number_format($money_value, 2) . ' USD</div>';
-                }
-                ?>
+        <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
+            <div style="font-size: 14px; opacity: 0.9;">Current Balance</div>
+            <div style="font-size: 36px; font-weight: bold; margin: 10px 0;">
+                <?php echo number_format($user_points); ?> Points
             </div>
             
-            <?php if (!$wallet_address): ?>
-                <div style="background: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin-bottom: 20px;">
-                    <strong>⚠ Wallet Not Connected</strong>
-                    <p style="margin: 10px 0 0;">
-                        Add your Interledger wallet address in your 
-                        <a href="<?php echo admin_url('profile.php#sbh_wallet_address'); ?>">profile settings</a> 
-                        to receive payments.
-                    </p>
-                </div>
-            <?php else: ?>
-                <div style="background: #d4edda; border-left: 4px solid #28a745; padding: 15px; margin-bottom: 20px;">
-                    <strong>✓ Wallet Connected</strong>
-                    <p style="margin: 10px 0 0;">
-                        <code style="background: #fff; padding: 5px 10px; border-radius: 3px; font-size: 12px;">
-                            <?php echo esc_html($wallet_address); ?>
-                        </code>
-                    </p>
-                </div>
-            <?php endif; ?>
-            
             <?php
-            // Show milestones
-            $milestones = $wpdb->get_results(
-                "SELECT m.*, p.id as pool_id, p.points_to_currency_rate, p.remaining_amount 
-                FROM {$wpdb->prefix}sbh_milestones m
-                LEFT JOIN {$wpdb->prefix}sbh_funding_pools p ON m.pool_id = p.id
-                WHERE p.status = 'active'
-                ORDER BY m.points_required ASC"
+            // Calculate money value
+            global $wpdb;
+            $active_pool = $wpdb->get_row(
+                "SELECT * FROM {$wpdb->prefix}sbh_funding_pools 
+                WHERE status = 'active' 
+                AND remaining_amount > 0 
+                ORDER BY id DESC LIMIT 1"
             );
             
-            if ($milestones): ?>
-                <h3>🎯 Milestones</h3>
-                <?php foreach ($milestones as $milestone): 
-                    $reached = $user_points >= $milestone->points_required;
-                    $progress = min(100, ($user_points / $milestone->points_required) * 100);
-                    $money_value = $milestone->points_required * $milestone->points_to_currency_rate;
-                    
-                    // Check if already claimed
-                    $claimed = $wpdb->get_var($wpdb->prepare(
-                        "SELECT COUNT(*) FROM {$wpdb->prefix}sbh_transactions 
-                        WHERE user_id = %d 
-                        AND pool_id = %d 
-                        AND points_converted >= %d 
-                        AND status = 'completed'",
-                        $user_id,
-                        $milestone->pool_id,
-                        $milestone->points_required
-                    ));
-                ?>
-                    <div style="margin-bottom: 20px; padding: 15px; background: <?php echo $reached ? '#d4edda' : '#f8f9fa'; ?>; border-radius: 8px; border-left: 4px solid <?php echo $reached ? '#28a745' : '#dee2e6'; ?>;">
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <div>
-                                <strong><?php echo esc_html($milestone->description); ?></strong><br>
-                                <span style="color: #666; font-size: 14px;">
-                                    <?php echo number_format($milestone->points_required); ?> points = 
-                                    $<?php echo number_format($money_value, 2); ?>
-                                </span>
-                            </div>
-                            <div>
-                                <?php if ($claimed): ?>
-                                    <span style="background: #28a745; color: white; padding: 8px 15px; border-radius: 20px; font-size: 14px;">
-                                        ✓ Claimed
-                                    </span>
-                                <?php elseif ($reached && $wallet_address): ?>
-                                    <button class="sbh-claim-button" 
-                                            data-milestone-id="<?php echo $milestone->id; ?>"
-                                            data-pool-id="<?php echo $milestone->pool_id; ?>"
-                                            data-points="<?php echo $milestone->points_required; ?>"
-                                            style="background: #28a745; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; font-weight: bold;">
-                                        💸 Claim $<?php echo number_format($money_value, 2); ?>
-                                    </button>
-                                <?php elseif ($reached && !$wallet_address): ?>
-                                    <span style="color: #dc3545; font-size: 14px;">Add wallet to claim</span>
-                                <?php else: ?>
-                                    <span style="color: #666; font-size: 14px;">
-                                        <?php echo number_format($progress, 1); ?>% complete
-                                    </span>
-                                <?php endif; ?>
-                            </div>
-                        </div>
-                        
-                        <?php if (!$reached): ?>
-                            <div style="margin-top: 10px;">
-                                <div style="background: #e9ecef; height: 8px; border-radius: 10px; overflow: hidden;">
-                                    <div style="background: linear-gradient(90deg, #667eea 0%, #764ba2 100%); height: 100%; width: <?php echo $progress; ?>%;"></div>
-                                </div>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                <?php endforeach; ?>
-            <?php endif; ?>
-            
-            <?php
-            // Show recent transactions
-            $conversion_engine = new SHB_Conversion_Engine();
-            $transactions = $conversion_engine->get_user_transactions($user_id, 5);
-            
-            if ($transactions): ?>
-                <h3>📊 Recent Transactions</h3>
-                <table style="width: 100%; border-collapse: collapse;">
-                    <thead>
-                        <tr style="background: #f8f9fa;">
-                            <th style="padding: 10px; text-align: left;">Date</th>
-                            <th style="padding: 10px; text-align: left;">Points</th>
-                            <th style="padding: 10px; text-align: left;">Amount</th>
-                            <th style="padding: 10px; text-align: left;">Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($transactions as $tx): ?>
-                            <tr style="border-bottom: 1px solid #dee2e6;">
-                                <td style="padding: 10px;"><?php echo date('M j, Y', strtotime($tx->created_at)); ?></td>
-                                <td style="padding: 10px;"><?php echo number_format($tx->points_converted); ?></td>
-                                <td style="padding: 10px;"><strong>$<?php echo number_format($tx->amount_paid, 2); ?></strong></td>
-                                <td style="padding: 10px;">
-                                    <?php
-                                    $status_colors = [
-                                        'completed' => '#28a745',
-                                        'pending' => '#ffc107',
-                                        'pending_auth' => '#17a2b8',
-                                        'failed' => '#dc3545'
-                                    ];
-                                    $color = $status_colors[$tx->status] ?? '#6c757d';
-                                    ?>
-                                    <span style="background: <?php echo $color; ?>; color: white; padding: 4px 8px; border-radius: 3px; font-size: 11px;">
-                                        <?php echo ucwords(str_replace('_', ' ', $tx->status)); ?>
-                                    </span>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            <?php endif; ?>
+            if ($active_pool) {
+                $money_value = $user_points * $active_pool->points_to_currency_rate;
+                echo '<div style="font-size: 18px; opacity: 0.9;">≈ $' . number_format($money_value, 2) . ' USD</div>';
+            }
+            ?>
         </div>
         
-        <script>
-        jQuery(document).ready(function($) {
-            $('.sbh-claim-button').on('click', function() {
-                const button = $(this);
-                const milestoneId = button.data('milestone-id');
-                const poolId = button.data('pool-id');
-                const points = button.data('points');
+        <?php if (!$wallet_address): ?>
+            <div style="background: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin-bottom: 20px;">
+                <strong>⚠ Wallet Not Connected</strong>
+                <p style="margin: 10px 0 0;">
+                    Add your Interledger wallet address in your 
+                    <a href="<?php echo get_edit_user_link($user_id); ?>">profile settings</a> 
+                    to receive payments.
+                </p>
+            </div>
+        <?php else: ?>
+            <div style="background: #d4edda; border-left: 4px solid #28a745; padding: 15px; margin-bottom: 20px;">
+                <strong>✓ Wallet Connected</strong>
+                <p style="margin: 10px 0 0;">
+                    <code style="background: #fff; padding: 5px 10px; border-radius: 3px; font-size: 12px; word-break: break-all;">
+                        <?php echo esc_html($wallet_address); ?>
+                    </code>
+                </p>
+            </div>
+        <?php endif; ?>
+        
+        <?php
+        // Show milestones
+        $milestones = $wpdb->get_results(
+            "SELECT m.*, p.id as pool_id, p.points_to_currency_rate, p.remaining_amount 
+            FROM {$wpdb->prefix}sbh_milestones m
+            LEFT JOIN {$wpdb->prefix}sbh_funding_pools p ON m.pool_id = p.id
+            WHERE p.status = 'active'
+            ORDER BY m.points_required ASC"
+        );
+        
+        if ($milestones): ?>
+            <h3>🎯 Milestones</h3>
+            <?php foreach ($milestones as $milestone): 
+                $reached = $user_points >= $milestone->points_required;
+                $progress = $user_points > 0 ? min(100, ($user_points / $milestone->points_required) * 100) : 0;
+                $money_value = $milestone->points_required * $milestone->points_to_currency_rate;
                 
-                if (!confirm('Claim this milestone and convert ' + points + ' points to money?')) {
-                    return;
-                }
+                // Check if already claimed
+                $claimed = $wpdb->get_var($wpdb->prepare(
+                    "SELECT COUNT(*) FROM {$wpdb->prefix}sbh_transactions 
+                    WHERE user_id = %d 
+                    AND pool_id = %d 
+                    AND points_converted >= %d 
+                    AND status = 'completed'",
+                    $user_id,
+                    $milestone->pool_id,
+                    $milestone->points_required
+                ));
                 
-                button.prop('disabled', true).text('Processing...');
-                
-                $.ajax({
-                    url: '<?php echo admin_url('admin-ajax.php'); ?>',
-                    method: 'POST',
-                    data: {
-                        action: 'sbh_convert_points',
-                        nonce: '<?php echo wp_create_nonce('sbh_convert_points'); ?>',
-                        pool_id: poolId,
-                        points: points
-                    },
-                    success: function(response) {
-                        if (response.success) {
-                            alert('Success! ' + response.data.message);
-                            location.reload();
-                        } else {
-                            alert('Error: ' + response.data.message);
-                            button.prop('disabled', false).text('Claim');
-                        }
-                    },
-                    error: function() {
-                        alert('An error occurred. Please try again.');
-                        button.prop('disabled', false).text('Claim');
+                // Debug log
+                error_log("SHB Milestone Debug - ID: {$milestone->id}, Required: {$milestone->points_required}, User Points: {$user_points}, Reached: " . ($reached ? 'YES' : 'NO') . ", Claimed: {$claimed}");
+            ?>
+                <div style="margin-bottom: 20px; padding: 20px; background: <?php echo $reached ? '#d4edda' : '#f8f9fa'; ?>; border-radius: 8px; border-left: 4px solid <?php echo $reached ? '#28a745' : '#dee2e6'; ?>;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+                        <div style="flex: 1; min-width: 200px;">
+                            <strong style="font-size: 16px;"><?php echo esc_html($milestone->description); ?></strong><br>
+                            <span style="color: #666; font-size: 14px;">
+                                <?php echo number_format($milestone->points_required); ?> points = 
+                                $<?php echo number_format($money_value, 2); ?>
+                            </span>
+                        </div>
+                        <div style="margin-top: 10px;">
+                            <?php if ($claimed): ?>
+                                <span style="background: #28a745; color: white; padding: 8px 15px; border-radius: 20px; font-size: 14px; display: inline-block;">
+                                    ✓ Claimed
+                                </span>
+                            <?php elseif ($reached && $wallet_address): ?>
+                                <button class="sbh-claim-button" 
+                                        data-milestone-id="<?php echo $milestone->id; ?>"
+                                        data-pool-id="<?php echo $milestone->pool_id; ?>"
+                                        data-points="<?php echo $milestone->points_required; ?>"
+                                        style="background: #28a745; color: white; border: none; padding: 12px 20px; border-radius: 5px; cursor: pointer; font-weight: bold; font-size: 14px;">
+                                    💸 Claim $<?php echo number_format($money_value, 2); ?>
+                                </button>
+                            <?php elseif ($reached && !$wallet_address): ?>
+                                <span style="color: #dc3545; font-size: 14px; font-weight: bold;">
+                                    ⚠ Add wallet to claim
+                                </span>
+                            <?php else: ?>
+                                <span style="color: #666; font-size: 14px;">
+                                    <?php echo number_format($progress, 1); ?>% complete
+                                </span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    
+                    <?php if (!$reached): ?>
+                        <div style="margin-top: 15px;">
+                            <div style="background: #e9ecef; height: 10px; border-radius: 10px; overflow: hidden;">
+                                <div style="background: linear-gradient(90deg, #667eea 0%, #764ba2 100%); height: 100%; width: <?php echo $progress; ?>%; transition: width 0.3s;"></div>
+                            </div>
+                            <small style="color: #666; margin-top: 5px; display: block;">
+                                <?php echo number_format($milestone->points_required - $user_points); ?> more points needed
+                            </small>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        <?php else: ?>
+            <div style="background: #f8f9fa; padding: 20px; border-radius: 8px; text-align: center;">
+                <p>No active funding pools available yet. Check back soon!</p>
+            </div>
+        <?php endif; ?>
+        
+        <?php
+        // Show recent transactions
+        $transactions = $wpdb->get_results($wpdb->prepare(
+            "SELECT t.*, p.points_to_currency_rate 
+            FROM {$wpdb->prefix}sbh_transactions t
+            LEFT JOIN {$wpdb->prefix}sbh_funding_pools p ON t.pool_id = p.id
+            WHERE t.user_id = %d
+            ORDER BY t.created_at DESC
+            LIMIT 5",
+            $user_id
+        ));
+        
+        if ($transactions): ?>
+            <h3 style="margin-top: 30px;">📊 Recent Transactions</h3>
+            <table style="width: 100%; border-collapse: collapse;">
+                <thead>
+                    <tr style="background: #f8f9fa; border-bottom: 2px solid #dee2e6;">
+                        <th style="padding: 12px; text-align: left;">Date</th>
+                        <th style="padding: 12px; text-align: left;">Points</th>
+                        <th style="padding: 12px; text-align: left;">Amount</th>
+                        <th style="padding: 12px; text-align: left;">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($transactions as $tx): ?>
+                        <tr style="border-bottom: 1px solid #dee2e6;">
+                            <td style="padding: 12px;"><?php echo date('M j, Y', strtotime($tx->created_at)); ?></td>
+                            <td style="padding: 12px;"><?php echo number_format($tx->points_converted); ?></td>
+                            <td style="padding: 12px;"><strong>$<?php echo number_format($tx->amount_paid, 2); ?></strong></td>
+                            <td style="padding: 12px;">
+                                <?php
+                                $status_colors = [
+                                    'completed' => '#28a745',
+                                    'pending' => '#ffc107',
+                                    'pending_auth' => '#17a2b8',
+                                    'failed' => '#dc3545'
+                                ];
+                                $color = $status_colors[$tx->status] ?? '#6c757d';
+                                ?>
+                                <span style="background: <?php echo $color; ?>; color: white; padding: 4px 10px; border-radius: 3px; font-size: 12px; display: inline-block;">
+                                    <?php echo ucwords(str_replace('_', ' ', $tx->status)); ?>
+                                </span>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+    </div>
+    
+    <script>
+    jQuery(document).ready(function($) {
+        $('.sbh-claim-button').on('click', function(e) {
+            e.preventDefault();
+            
+            const button = $(this);
+            const milestoneId = button.data('milestone-id');
+            const poolId = button.data('pool-id');
+            const points = button.data('points');
+            
+            if (!confirm('Claim this milestone and convert ' + points + ' points to money?')) {
+                return;
+            }
+            
+            button.prop('disabled', true).text('Processing...');
+            
+            $.ajax({
+                url: '<?php echo admin_url('admin-ajax.php'); ?>',
+                method: 'POST',
+                data: {
+                    action: 'sbh_convert_points',
+                    nonce: '<?php echo wp_create_nonce('sbh_convert_points'); ?>',
+                    pool_id: poolId,
+                    points: points
+                },
+                success: function(response) {
+                    if (response.success) {
+                        alert('Success! ' + response.data.message);
+                        location.reload();
+                    } else {
+                        alert('Error: ' + response.data.message);
+                        button.prop('disabled', false).text('💸 Claim $' + (points * 0.01).toFixed(2));
                     }
-                });
+                },
+                error: function(xhr, status, error) {
+                    console.error('AJAX Error:', error);
+                    alert('An error occurred. Please try again. Check browser console for details.');
+                    button.prop('disabled', false).text('💸 Claim $' + (points * 0.01).toFixed(2));
+                }
             });
         });
-        </script>
-        <?php
-        return ob_get_clean();
-    }
+    });
+    </script>
+    <?php
+    return ob_get_clean();
+}
     
     /**
      * Shortcode for simple convert button
