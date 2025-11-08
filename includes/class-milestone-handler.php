@@ -19,8 +19,8 @@ class SHB_Milestone_Handler {
      * Check if user has reached any milestones
      */
     public function check_milestones($user_id, $new_points, $total_points, $admin_id, $achievement_id, $points_type, $reason, $log_type) {
-        // Only check for shabaha-points
-        if ($points_type !== 'shabaha-points') {
+        // Only check for shabaha-point
+        if ($points_type !== 'shabaha-point') {
             return;
         }
         
@@ -77,7 +77,7 @@ class SHB_Milestone_Handler {
         }
         
         // Get user's current points
-        $user_points = gamipress_get_user_points($user_id, 'shabaha-points');
+        $user_points = gamipress_get_user_points($user_id, 'shabaha-point');
         
         // Find matching milestone in database
         global $wpdb;
@@ -152,7 +152,7 @@ class SHB_Milestone_Handler {
      * Display milestone progress in user profile
      */
     public function display_milestone_progress($user) {
-        $user_points = gamipress_get_user_points($user->ID, 'shabaha-points');
+        $user_points = gamipress_get_user_points($user->ID, 'shabaha-point');
         
         global $wpdb;
         $milestones = $wpdb->get_results(
@@ -209,7 +209,7 @@ class SHB_Milestone_Handler {
      * Get next milestone for user
      */
     public function get_next_milestone($user_id) {
-        $user_points = gamipress_get_user_points($user_id, 'shabaha-points');
+        $user_points = gamipress_get_user_points($user_id, 'shabaha-point');
         
         global $wpdb;
         return $wpdb->get_row($wpdb->prepare(

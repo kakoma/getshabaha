@@ -24,7 +24,7 @@ class SHB_Wallet_Manager {
      */
     public function display_wallet_field($user) {
         $wallet_address = $this->get_user_wallet($user->ID);
-        $user_points = gamipress_get_user_points($user->ID, 'shabaha-points');
+        $user_points = gamipress_get_user_points($user->ID, 'shabaha-point');
         
         ?>
         <h3>Interledger Wallet</h3>
@@ -178,7 +178,7 @@ class SHB_Wallet_Manager {
         
         $user_id = get_current_user_id();
         $wallet_address = $this->get_user_wallet($user_id);
-        $user_points = gamipress_get_user_points($user_id, 'shabaha-points');
+        $user_points = gamipress_get_user_points($user_id, '');
         
         ob_start();
         ?>

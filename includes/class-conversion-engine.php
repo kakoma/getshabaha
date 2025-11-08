@@ -24,7 +24,7 @@ class SHB_Conversion_Engine {
         global $wpdb;
         
         // Get user's current points
-        $points_balance = gamipress_get_user_points($user_id, 'shabaha-points');
+        $points_balance = gamipress_get_user_points($user_id, 'shabaha-point');
         
         // Get pool details
         $pool = $wpdb->get_row($wpdb->prepare(
@@ -268,7 +268,7 @@ class SHB_Conversion_Engine {
         }
         
         // Get user's points
-        $user_points = gamipress_get_user_points($user_id, 'shabaha-points');
+        $user_points = gamipress_get_user_points($user_id, 'shabaha-point');
         
         // Check if user has reached the milestone
         if ($user_points < $milestone->points_required) {
