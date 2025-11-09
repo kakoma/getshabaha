@@ -165,15 +165,86 @@ public function render_pools() {
     error_log('SHB: Authorize pool request. Pool ID: ' . $pool_id);
     error_log('SHB: Pool data: ' . print_r($pool, true));
     
-        if ($pool && $pool->grant_redirect_url) {
-                    error_log('SHB: Redirecting to: ' . $pool->grant_redirect_url);
-            // Redirect to Interledger authorization
-            wp_redirect($pool->grant_redirect_url);
-            exit;
-        } else {
-                    error_log('SHB: No grant_redirect_url found for pool ' . $pool_id);
-            echo '<div class="notice notice-error"><p>Authorization URL not found</p></div>';
-        }
+ if ($pool && $pool->grant_redirect_url) {
+        // Use JavaScript redirect since headers are already sent
+        ?>
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Redirecting to Authorization...</title>
+            <style>
+                body {
+                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+                    display: flex;
+                    justify-content: center;
+                    align-items: center;
+                    height: 100vh;
+                    margin: 0;
+                    background: #f0f0f1;
+                }
+                .redirect-box {
+                    background: white;
+                    padding: 40px;
+                    border-radius: 8px;
+                    box-shadow: 0 1px 3px rgba(0,0,0,0.13);
+                    text-align: center;
+                    max-width: 500px;
+                }
+                .spinner {
+                    border: 4px solid #f3f3f3;
+                    border-top: 4px solid #2271b1;
+                    border-radius: 50%;
+                    width: 40px;
+                    height: 40px;
+                    animation: spin 1s linear infinite;
+                    margin: 20px auto;
+                }
+                @keyframes spin {
+                    0% { transform: rotate(0deg); }
+                    100% { transform: rotate(360deg); }
+                }
+                .manual-link {
+                    margin-top: 20px;
+                    padding: 10px;
+                    background: #f0f0f1;
+                    border-radius: 4px;
+                    word-break: break-all;
+                    font-size: 12px;
+                    color: #666;
+                }
+            </style>
+        </head>
+        <body>
+            <div class="redirect-box">
+                <h2>🔐 Redirecting to Authorization</h2>
+                <div class="spinner"></div>
+                <p>Please wait while we redirect you to the Interledger authorization page...</p>
+                <p style="color: #666; font-size: 14px;">If you are not redirected automatically, 
+                   <a href="<?php echo esc_url($pool->grant_redirect_url); ?>" id="manual-redirect">click here</a>
+                </p>
+                <div class="manual-link">
+                    <strong>Or copy this link:</strong><br>
+                    <input type="text" value="<?php echo esc_attr($pool->grant_redirect_url); ?>" 
+                           readonly onclick="this.select()" 
+                           style="width: 100%; padding: 5px; margin-top: 5px;">
+                </div>
+            </div>
+            <script>
+                // Redirect after 1 second
+                setTimeout(function() {
+                    window.location.href = <?php echo json_encode($pool->grant_redirect_url); ?>;
+                }, 1000);
+            </script>
+        </body>
+        </html>
+        <?php
+        exit;
+    } else {
+        echo '<div class="notice notice-error"><p>Authorization URL not found for pool ID: ' . $pool_id . '</p></div>';
+    }
+    
+    // Important: Don't continue to render the rest of the page
+    return;
     }
     
     // Handle authorization completion callback

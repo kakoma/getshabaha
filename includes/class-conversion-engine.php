@@ -95,7 +95,8 @@ public function convert_points_to_money($user_id, $pool_id, $points_to_convert) 
             'message' => $payout_info['reason'] ?? 'Cannot convert points at this time'
         ];
     }
-    
+    error_log("points_to_convert {$points_to_convert} payout_info {$payout_info['points_available']}");
+
     // Validate points to convert
     if ($points_to_convert > $payout_info['points_available']) {
         return [
@@ -117,13 +118,25 @@ public function convert_points_to_money($user_id, $pool_id, $points_to_convert) 
         ];
     }
     
-    // Verify pool has grant information
-    if (!$pool->continue_access_token || !$pool->continue_uri || !$pool->incoming_payment_id) {
-        return [
-            'success' => false,
-            'message' => 'Pool is missing authorization information. Please contact administrator.'
-        ];
-    }
+// Verify pool has grant information - ONLY CHECK THESE TWO FIELDS
+if (empty($pool->continue_access_token) || empty($pool->continue_uri)) {
+    error_log('SHB: Pool missing grant tokens. Pool ID: ' . $pool_id);
+    error_log('SHB: continue_access_token: ' . ($pool->continue_access_token ? 'EXISTS' : 'NULL'));
+    error_log('SHB: continue_uri: ' . ($pool->continue_uri ? 'EXISTS' : 'NULL'));
+    
+    return [
+        'success' => false,
+        'message' => 'Pool is missing authorization tokens. Please contact administrator.'
+    ];
+}
+
+// Check if pool is active
+if ($pool->status !== 'active') {
+    return [
+        'success' => false,
+        'message' => 'Pool is not active. Current status: ' . $pool->status . '. Please authorize the payment first.'
+    ];
+}
     
     // Calculate amount
     $amount_to_pay = $points_to_convert * $pool->points_to_currency_rate;
@@ -156,20 +169,19 @@ public function convert_points_to_money($user_id, $pool_id, $points_to_convert) 
     
     // Prepare disbursement data
     $disbursement_data = [
-        'continueAccessToken' => $pool->continue_access_token,
-        'continueUri' => $pool->continue_uri,
-        'incomingPaymentId' => $pool->incoming_payment_id,
-        'id' => (string)$transaction_id,
-        'debitAmount' => (string)round($amount_to_pay * 100), // Convert to cents
-        'studentId' => $user_id,
-        'accountNumber' => $user_id,
-        'currencyCode' => 'USD',
-        'externalId' => 'SHB-' . str_pad($transaction_id, 6, '0', STR_PAD_LEFT),
-        'StudentName' => $student->display_name,
-        'phoneNumber' => $student_phone,
-        'studentWalletAddress' => $student_wallet,
-        'comment' => "Shabaha: {$points_to_convert} points redeemed for \${$amount_to_pay}"
-    ];
+    'continueAccessToken' => $pool->continue_access_token,
+    'continueUri' => $pool->continue_uri,
+    'studentWalletAddress' => $student_wallet, // ADD THIS
+    'id' => (string)$transaction_id,
+    'debitAmount' => (string)round($amount_to_pay * 100),
+    'studentId' => $user_id,
+    'accountNumber' => $user_id,
+    'currencyCode' => 'USD',
+    'externalId' => 'SHB-' . str_pad($transaction_id, 6, '0', STR_PAD_LEFT),
+    'StudentName' => $student->display_name,
+    'phoneNumber' => $student_phone,
+    'comment' => "Shabaha: {$points_to_convert} points redeemed for \${$amount_to_pay}"
+];
     
     // Call disbursement API
     $result = $this->api->process_disbursement($disbursement_data);
