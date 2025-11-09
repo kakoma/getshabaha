@@ -3,238 +3,104 @@ if (!defined('ABSPATH')) exit;
 
 class SHB_Open_Payments_API {
     
-    private $wallet_address_url;
-    private $auth_server;
-    private $access_token;
+    private $base_url;
     
     public function __construct() {
-        // Get settings from WordPress options
-        $this->wallet_address_url = get_option('sbh_wallet_address_url', '');
-        $this->auth_server = get_option('sbh_auth_server', '');
+        $this->base_url = 'https://076d0638a607.ngrok-free.app/kanzu';
     }
     
     /**
-     * Get wallet address information
+     * Fund a wallet (called by funder when creating pool)
+     * Returns grant information that needs to be stored
      */
-    public function get_wallet_address($wallet_url) {
-        $response = wp_remote_get($wallet_url, [
+    public function fund_wallet($data) {
+        $endpoint = $this->base_url . '/fund-wallet';
+        
+        error_log('SHB: Calling fund-wallet with data: ' . print_r($data, true));
+        
+        $response = wp_remote_post($endpoint, [
             'headers' => [
-                'Accept' => 'application/json'
+                'Content-Type' => 'application/json'
             ],
-            'timeout' => 15
+            'body' => json_encode($data),
+            'timeout' => 30
         ]);
         
         if (is_wp_error($response)) {
-            error_log('SHB: Wallet address fetch failed - ' . $response->get_error_message());
-            return false;
+            error_log('SHB: Fund wallet failed - ' . $response->get_error_message());
+            return [
+                'success' => false,
+                'message' => $response->get_error_message()
+            ];
         }
         
+        $status_code = wp_remote_retrieve_response_code($response);
         $body = wp_remote_retrieve_body($response);
-        return json_decode($body, true);
+        $result = json_decode($body, true);
+        
+        error_log('SHB: Fund wallet response (Status: ' . $status_code . '): ' . print_r($result, true));
+        
+        if ($status_code !== 200 || !isset($result['status']) || $result['status'] !== 'success') {
+            return [
+                'success' => false,
+                'message' => $result['message'] ?? 'Fund wallet request failed'
+            ];
+        }
+        
+        return [
+            'success' => true,
+            'data' => $result
+        ];
     }
     
     /**
-     * Get access token for outgoing payment
+     * Process disbursement (student redeeming points)
      */
-    public function get_access_token($wallet_address, $scopes = ['outgoing-payment']) {
-        $auth_server = $this->get_auth_server($wallet_address);
+    public function process_disbursement($data) {
+        $endpoint = $this->base_url . '/disbursement';
         
-        if (!$auth_server) {
-            error_log('SHB: Could not determine auth server for wallet: ' . $wallet_address);
-            return false;
-        }
+        error_log('SHB: Calling disbursement with data: ' . print_r($data, true));
         
-        $body = [
-            'access_token' => [
-                'access' => array_map(function($scope) use ($wallet_address) {
-                    return [
-                        'type' => $scope,
-                        'actions' => ['create', 'read'],
-                        'identifier' => $wallet_address
-                    ];
-                }, $scopes)
-            ],
-            'client' => get_site_url(),
-            'interact' => [
-                'start' => ['redirect'],
-                'finish' => [
-                    'method' => 'redirect',
-                    'uri' => admin_url('admin.php?page=shabaha-settings&auth=complete'),
-                    'nonce' => wp_create_nonce('sbh_auth_complete')
-                ]
-            ]
-        ];
-        
-        $response = wp_remote_post($auth_server, [
+        $response = wp_remote_post($endpoint, [
             'headers' => [
                 'Content-Type' => 'application/json'
             ],
-            'body' => json_encode($body),
-            'timeout' => 15
-        ]);
-        
-        if (is_wp_error($response)) {
-            error_log('SHB: Access token request failed - ' . $response->get_error_message());
-            return false;
-        }
-        
-        return json_decode(wp_remote_retrieve_body($response), true);
-    }
-    
-    /**
-     * Create an outgoing payment
-     */
-    public function create_outgoing_payment($wallet_address, $access_token, $amount, $receiver_wallet, $description = '') {
-        $wallet_info = $this->get_wallet_address($wallet_address);
-        
-        if (!$wallet_info || !isset($wallet_info['resourceServer'])) {
-            error_log('SHB: Invalid wallet info for: ' . $wallet_address);
-            return false;
-        }
-        
-        $payment_url = rtrim($wallet_info['resourceServer'], '/') . '/outgoing-payments';
-        
-        $body = [
-            'walletAddress' => $wallet_address,
-            'incomingPayment' => $receiver_wallet,
-            'debitAmount' => [
-                'value' => strval(round($amount * 100)), // Convert to cents
-                'assetCode' => 'USD',
-                'assetScale' => 2
-            ],
-            'metadata' => [
-                'description' => $description
-            ]
-        ];
-        
-        $response = wp_remote_post($payment_url, [
-            'headers' => [
-                'Authorization' => 'GNAP ' . $access_token,
-                'Content-Type' => 'application/json'
-            ],
-            'body' => json_encode($body),
+            'body' => json_encode($data),
             'timeout' => 30
         ]);
         
         if (is_wp_error($response)) {
-            error_log('SHB: Outgoing payment failed - ' . $response->get_error_message());
-            return false;
+            error_log('SHB: Disbursement failed - ' . $response->get_error_message());
+            return [
+                'success' => false,
+                'message' => $response->get_error_message()
+            ];
         }
         
-        $result = json_decode(wp_remote_retrieve_body($response), true);
+        $status_code = wp_remote_retrieve_response_code($response);
+        $body = wp_remote_retrieve_body($response);
+        $result = json_decode($body, true);
         
-        // Check for API errors
-        if (isset($result['error'])) {
-            error_log('SHB: Payment API error - ' . print_r($result, true));
-            return false;
+        error_log('SHB: Disbursement response (Status: ' . $status_code . '): ' . print_r($result, true));
+        
+        if ($status_code !== 200 || !isset($result['status']) || $result['status'] !== 'success') {
+            return [
+                'success' => false,
+                'message' => $result['message'] ?? 'Disbursement request failed'
+            ];
         }
         
-        error_log('SHB: Payment created - ' . print_r($result, true));
-        
-        return $result;
-    }
-    
-    /**
-     * Create an incoming payment pointer for receiving funds
-     */
-    public function create_incoming_payment($wallet_address, $access_token, $amount, $description = '') {
-        $wallet_info = $this->get_wallet_address($wallet_address);
-        
-        if (!$wallet_info || !isset($wallet_info['resourceServer'])) {
-            error_log('SHB: Invalid wallet info for: ' . $wallet_address);
-            return false;
-        }
-        
-        $payment_url = rtrim($wallet_info['resourceServer'], '/') . '/incoming-payments';
-        
-        $body = [
-            'walletAddress' => $wallet_address,
-            'incomingAmount' => [
-                'value' => strval(round($amount * 100)),
-                'assetCode' => 'USD',
-                'assetScale' => 2
-            ],
-            'metadata' => [
-                'description' => $description
-            ]
+        return [
+            'success' => true,
+            'data' => $result
         ];
-        
-        $response = wp_remote_post($payment_url, [
-            'headers' => [
-                'Authorization' => 'GNAP ' . $access_token,
-                'Content-Type' => 'application/json'
-            ],
-            'body' => json_encode($body),
-            'timeout' => 30
-        ]);
-        
-        if (is_wp_error($response)) {
-            error_log('SHB: Incoming payment creation failed - ' . $response->get_error_message());
-            return false;
-        }
-        
-        $result = json_decode(wp_remote_retrieve_body($response), true);
-        
-        if (isset($result['error'])) {
-            error_log('SHB: Incoming payment API error - ' . print_r($result, true));
-            return false;
-        }
-        
-        return $result;
-    }
-    
-    /**
-     * Get authorization server from wallet address
-     */
-    private function get_auth_server($wallet_address) {
-        $wallet_info = $this->get_wallet_address($wallet_address);
-        return $wallet_info['authServer'] ?? '';
     }
     
     /**
      * Validate wallet address format
      */
     public function validate_wallet_address($address) {
-        // Payment pointer format: $domain.com/path or https://domain.com/path
-        $pattern = '/^(https:\/\/|\$)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/[a-zA-Z0-9._~:\/?#\[\]@!$&\'()*+,;=-]*)?$/';
+        $pattern = '/^(https:\/\/|\$)[a-zA-Z0-9.-]+/';
         return preg_match($pattern, $address) === 1;
     }
-    
-    /**
-     * Quote an outgoing payment (get exchange rate and fees)
-     */
-    public function quote_payment($wallet_address, $access_token, $receiver_wallet, $amount) {
-        $wallet_info = $this->get_wallet_address($wallet_address);
-        
-        if (!$wallet_info || !isset($wallet_info['resourceServer'])) {
-            return false;
-        }
-        
-        $quote_url = rtrim($wallet_info['resourceServer'], '/') . '/quotes';
-        
-        $body = [
-            'walletAddress' => $wallet_address,
-            'receiver' => $receiver_wallet,
-            'debitAmount' => [
-                'value' => strval(round($amount * 100)),
-                'assetCode' => 'USD',
-                'assetScale' => 2
-            ]
-        ];
-        
-        $response = wp_remote_post($quote_url, [
-            'headers' => [
-                'Authorization' => 'GNAP ' . $access_token,
-                'Content-Type' => 'application/json'
-            ],
-            'body' => json_encode($body),
-            'timeout' => 15
-        ]);
-        
-        if (is_wp_error($response)) {
-            return false;
-        }
-        
-        return json_decode(wp_remote_retrieve_body($response), true);
-    }
-} 
+}

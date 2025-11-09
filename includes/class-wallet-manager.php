@@ -25,7 +25,8 @@ class SHB_Wallet_Manager {
     public function display_wallet_field($user) {
         $wallet_address = $this->get_user_wallet($user->ID);
         $user_points = gamipress_get_user_points($user->ID, 'shabaha-point');
-        
+            $phone = get_user_meta($user->ID, 'sbh_phone_number', true);
+
         ?>
         <h3>Interledger Wallet</h3>
         <table class="form-table">
@@ -52,7 +53,18 @@ class SHB_Wallet_Manager {
                     <?php endif; ?>
                 </td>
             </tr>
-            
+                   <tr>
+            <th><label for="sbh_phone_number">Phone Number</label></th>
+            <td>
+                <input type="text" 
+                       name="sbh_phone_number" 
+                       id="sbh_phone_number" 
+                       value="<?php echo esc_attr($phone); ?>" 
+                       class="regular-text"
+                       placeholder="256705540340" />
+                <p class="description">Your phone number (optional, for transaction notifications)</p>
+            </td>
+        </tr>
             <?php if ($user_points > 0): ?>
             <tr>
                 <th>Current Points Balance</th>
@@ -92,7 +104,11 @@ class SHB_Wallet_Manager {
         }
         
         $wallet_address = sanitize_text_field($_POST['sbh_wallet_address'] ?? '');
-        
+        $phone_number = sanitize_text_field($_POST['sbh_phone_number'] ?? '');
+
+        if(!empty($phone_number)){
+            update_user_meta($user_id, 'sbh_phone_number', $phone_number);
+        }
         // Validate if not empty
         if (!empty($wallet_address) && !$this->api->validate_wallet_address($wallet_address)) {
             add_action('admin_notices', function() {

@@ -119,6 +119,12 @@ function sbh_activate() {
         access_token TEXT NULL AFTER remaining_amount,
         grant_id VARCHAR(255) NULL AFTER access_token,
         grant_expires_at DATETIME NULL AFTER grant_id,
+        continue_access_token VARCHAR(255) NULL,
+        continue_uri TEXT NULL,
+        incoming_payment_id TEXT NULL,
+        quote_id TEXT NULL,
+        grant_redirect_url TEXT NULL,
+        grant_finish_token VARCHAR(255) NULL,
         status varchar(20) DEFAULT 'active',
         created_at datetime DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id)

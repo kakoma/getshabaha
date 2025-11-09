@@ -28,7 +28,7 @@ class SHB_Grant_Manager {
                         'limits' => [
                             'debitAmount' => [
                                 'value' => strval(round($total_amount * 100)),
-                                'assetCode' => 'USD',
+                                'assetCode' => 'EUR',
                                 'assetScale' => 2
                             ]
                         ]

@@ -5,31 +5,27 @@
         <form method="post">
             <?php wp_nonce_field('sbh_save_settings'); ?>
             
-            <h2>Interledger Configuration</h2>
-            <p class="description">Configure your Interledger Open Payments API settings</p>
-            
-            <table class="form-table">
-                <tr>
-                    <th><label for="wallet_address_url">Default Wallet Address URL</label></th>
-                    <td>
-                        <input type="text" name="wallet_address_url" id="wallet_address_url" 
-                               value="<?php echo esc_attr($wallet_address_url); ?>" 
-                               class="regular-text"
-                               placeholder="https://ilp.rafiki.money/account">
-                        <p class="description">Base URL for Interledger wallet addresses</p>
-                    </td>
-                </tr>
-                <tr>
-                    <th><label for="auth_server">Authorization Server</label></th>
-                    <td>
-                        <input type="text" name="auth_server" id="auth_server" 
-                               value="<?php echo esc_attr($auth_server); ?>" 
-                               class="regular-text"
-                               placeholder="https://auth.rafiki.money">
-                        <p class="description">Interledger authorization server URL</p>
-                    </td>
-                </tr>
-            </table>
+            <h2>Platform Configuration</h2>
+<table class="form-table">
+    <tr>
+        <th><label for="platform_wallet">Platform Wallet Address</label></th>
+        <td>
+            <input type="text" name="platform_wallet" id="platform_wallet" 
+                   value="https://ilp.interledger-test.dev/johnusd" 
+                   class="regular-text" readonly>
+            <p class="description">The platform's Interledger wallet (managed by your team)</p>
+        </td>
+    </tr>
+    <tr>
+        <th><label for="api_base_url">API Base URL</label></th>
+        <td>
+            <input type="text" name="api_base_url" id="api_base_url" 
+                   value="https://076d0638a607.ngrok-free.app/kanzu" 
+                   class="regular-text">
+            <p class="description">Your teammate's API endpoint base URL</p>
+        </td>
+    </tr>
+</table> 
             
             <h2>Point System</h2>
             <table class="form-table">

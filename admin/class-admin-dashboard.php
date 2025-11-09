@@ -160,75 +160,87 @@ public function render_pools() {
         $rate = floatval($_POST['points_to_currency_rate']);
         $amount = floatval($_POST['total_pool_amount']);
         
-        $pool_id = $wpdb->insert(
-            $wpdb->prefix . 'sbh_funding_pools',
-            [
-                'funder_id' => $funder_id,
-                'course_id' => $course_id,
-                'points_to_currency_rate' => $rate,
-                'total_pool_amount' => $amount,
-                'remaining_amount' => $amount,
-                'status' => 'pending_auth' // Changed from 'active'
-            ],
-            ['%d', '%d', '%f', '%f', '%f', '%s']
-        );
-        
-        // Add milestones
-        if ($pool_id && isset($_POST['milestones'])) {
-            foreach ($_POST['milestones'] as $milestone) {
-                $wpdb->insert(
-                    $wpdb->prefix . 'sbh_milestones',
-                    [
-                        'pool_id' => $pool_id,
-                        'milestone_type' => 'points',
-                        'milestone_value' => $milestone['points'],
-                        'points_required' => intval($milestone['points']),
-                        'description' => sanitize_text_field($milestone['description'])
-                    ],
-                    ['%d', '%s', '%s', '%d', '%s']
-                );
-            }
-        }
-        
-        // Initiate grant request
-        $grant_manager = new SHB_Grant_Manager();
-        
-        // Get funder wallet
+        // Get funder info
         $funder = $wpdb->get_row($wpdb->prepare(
-            "SELECT wallet_address FROM {$wpdb->prefix}sbh_funders WHERE id = %d",
+            "SELECT * FROM {$wpdb->prefix}sbh_funders WHERE id = %d",
             $funder_id
         ));
         
-        if ($funder) {
-            $grant_result = $grant_manager->request_grant($funder->wallet_address, $pool_id, $amount);
+        if (!$funder) {
+            echo '<div class="notice notice-error"><p>Funder not found</p></div>';
+        } else {
+            // Get course info
+            $course = get_post($course_id);
             
-            if ($grant_result['success']) {
-                // Redirect to authorization
-                wp_redirect($grant_result['redirect_url']);
-                exit;
+            // Call fund-wallet API
+            $api = new SHB_Open_Payments_API();
+            
+            $fund_data = [
+                'id' => (string)$funder_id,
+                'transactionAmount' => (string)round($amount * 100), // Convert to cents
+                'studentId' => 0,
+                'accountNumber' => $funder_id,
+                'currencyCode' => 'USD',
+                'externalId' => 'FUND-' . time(),
+                'StudentName' => $funder->funder_name,
+                'phoneNumber' => 'N/A',
+                'fromWallet' => $funder->wallet_address,
+                'toWallet' => 'https://ilp.interledger-test.dev/johnusd', // Your platform wallet
+                'comment' => "Funding pool for: {$course->post_title}"
+            ];
+            
+            $fund_result = $api->fund_wallet($fund_data);
+            
+            if (!$fund_result['success']) {
+                echo '<div class="notice notice-error"><p>Failed to fund wallet: ' . esc_html($fund_result['message']) . '</p></div>';
             } else {
-                echo '<div class="notice notice-error"><p>Pool created but authorization failed: ' . $grant_result['message'] . '</p></div>';
+                $grant_data = $fund_result['data'];
+                
+                // Create pool in database with grant information
+                $pool_id = $wpdb->insert(
+                    $wpdb->prefix . 'sbh_funding_pools',
+                    [
+                        'funder_id' => $funder_id,
+                        'course_id' => $course_id,
+                        'points_to_currency_rate' => $rate,
+                        'total_pool_amount' => $amount,
+                        'remaining_amount' => $amount,
+                        'status' => 'active',
+                        'continue_access_token' => $grant_data['grant']['continue']['access_token']['value'] ?? null,
+                        'continue_uri' => $grant_data['grant']['continue']['uri'] ?? null,
+                        'incoming_payment_id' => $grant_data['incomingPaymentId'] ?? null,
+                        'quote_id' => $grant_data['quoteId'] ?? null,
+                        'grant_redirect_url' => $grant_data['grant']['interact']['redirect'] ?? null,
+                        'grant_finish_token' => $grant_data['grant']['interact']['finish'] ?? null
+                    ],
+                    ['%d', '%d', '%f', '%f', '%f', '%s', '%s', '%s', '%s', '%s', '%s', '%s']
+                );
+                
+                // Add milestones
+                if ($pool_id && isset($_POST['milestones'])) {
+                    foreach ($_POST['milestones'] as $milestone) {
+                        if (!empty($milestone['points'])) {
+                            $wpdb->insert(
+                                $wpdb->prefix . 'sbh_milestones',
+                                [
+                                    'pool_id' => $pool_id,
+                                    'milestone_type' => 'points',
+                                    'milestone_value' => $milestone['points'],
+                                    'points_required' => intval($milestone['points']),
+                                    'description' => sanitize_text_field($milestone['description'])
+                                ],
+                                ['%d', '%s', '%s', '%d', '%s']
+                            );
+                        }
+                    }
+                }
+                
+                echo '<div class="notice notice-success"><p>✅ Funding pool created successfully! Wallet funded with $' . number_format($amount, 2) . '</p></div>';
             }
         }
     }
     
-    // Handle grant success message
-    if (isset($_GET['grant_success']) && isset($_GET['pool_id'])) {
-        $pool_id = intval($_GET['pool_id']);
-        
-        // Update pool to active
-        $wpdb->update(
-            $wpdb->prefix . 'sbh_funding_pools',
-            ['status' => 'active'],
-            ['id' => $pool_id],
-            ['%s'],
-            ['%d']
-        );
-        
-        echo '<div class="notice notice-success"><p>Funding pool authorized successfully! Students can now claim rewards.</p></div>';
-    }
-    
-    // Rest of the function...
+    // Get pools list
     $pools = $wpdb->get_results(
         "SELECT p.*, f.funder_name, c.post_title as course_name 
         FROM {$wpdb->prefix}sbh_funding_pools p
@@ -280,7 +292,8 @@ public function render_pools() {
             
             update_option('sbh_wallet_address_url', sanitize_text_field($_POST['wallet_address_url']));
             update_option('sbh_auth_server', sanitize_text_field($_POST['auth_server']));
-            
+                    update_option('sbh_platform_wallet', sanitize_text_field($_POST['platform_wallet'])); 
+
             echo '<div class="notice notice-success"><p>Settings saved successfully!</p></div>';
         }
         

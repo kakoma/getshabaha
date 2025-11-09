@@ -71,202 +71,158 @@ class SHB_Conversion_Engine {
             'pool_remaining' => $pool->remaining_amount
         ];
     }
+     
+/**
+ * Convert points to money and trigger payment via API
+ */
+public function convert_points_to_money($user_id, $pool_id, $points_to_convert) {
+    global $wpdb;
     
-    /**
-     * Convert points to money and trigger Interledger payment
-     */
-    public function convert_points_to_money($user_id, $pool_id, $points_to_convert) {
-        global $wpdb;
-        
-        // Validate user has wallet
-        if (!$this->wallet_manager->user_has_wallet($user_id)) {
-            return [
-                'success' => false,
-                'message' => 'Please set up your Interledger wallet address first'
-            ];
-        }
-        
-        // Get conversion details
-        $payout_info = $this->calculate_available_payout($user_id, $pool_id);
-        
-        if (!$payout_info['can_convert']) {
-            return [
-                'success' => false,
-                'message' => $payout_info['reason'] ?? 'Cannot convert points at this time'
-            ];
-        }
-        
-        // Validate points to convert
-        if ($points_to_convert > $payout_info['points_available']) {
-            return [
-                'success' => false,
-                'message' => 'Insufficient points available for conversion'
-            ];
-        }
-        
-        // Get pool info
-        $pool = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}sbh_funding_pools WHERE id = %d",
-            $pool_id
-        ));
-        
-        // Calculate amount
-        $amount_to_pay = $points_to_convert * $pool->points_to_currency_rate;
-        
-        // Create transaction record
-        $transaction_id = $wpdb->insert(
-            $wpdb->prefix . 'sbh_transactions',
-            [
-                'user_id' => $user_id,
-                'pool_id' => $pool_id,
-                'points_converted' => $points_to_convert,
-                'amount_paid' => $amount_to_pay,
-                'currency' => 'USD',
-                'status' => 'pending'
-            ],
-            ['%d', '%d', '%d', '%f', '%s', '%s']
-        );
-        
-        if (!$transaction_id) {
-            return [
-                'success' => false,
-                'message' => 'Failed to create transaction record'
-            ];
-        }
-        
-        // Get wallet addresses
-        $student_wallet = $this->wallet_manager->get_user_wallet($user_id);
-        
-        // Get funder wallet
-        $funder = $wpdb->get_row($wpdb->prepare(
-            "SELECT wallet_address FROM {$wpdb->prefix}sbh_funders WHERE id = %d",
-            $pool->funder_id
-        ));
-        
-        if (!$funder) {
-            $wpdb->update(
-                $wpdb->prefix . 'sbh_transactions',
-                ['status' => 'failed'],
-                ['id' => $transaction_id]
-            );
-            
-            return [
-                'success' => false,
-                'message' => 'Funder wallet not found'
-            ];
-        }
-        
-        // TODO: Get access token (this would require OAuth flow)
-        // For hackathon demo, we'll simulate or use pre-configured token
-// Get stored access token from pool
-$grant_manager = new SHB_Grant_Manager();
-
-if (!$grant_manager->pool_has_valid_grant($pool_id)) {
-    $wpdb->update(
-        $wpdb->prefix . 'sbh_transactions',
-        ['status' => 'pending_auth'],
-        ['id' => $transaction_id]
-    );
-    
-    return [
-        'success' => false,
-        'message' => 'Pool authorization expired. Please contact the funder to re-authorize.',
-        'transaction_id' => $transaction_id
-    ];
-}
-
-$access_token = $grant_manager->get_pool_access_token($pool_id);        
-        if (!$access_token) {
-            // For now, mark as pending_auth
-            $wpdb->update(
-                $wpdb->prefix . 'sbh_transactions',
-                ['status' => 'pending_auth'],
-                ['id' => $transaction_id]
-            );
-            
-            return [
-                'success' => false,
-                'message' => 'Funder authorization required. Transaction saved as pending.',
-                'transaction_id' => $transaction_id
-            ];
-        }
-        
-        // Create incoming payment for student
-        $incoming_payment = $this->api->create_incoming_payment(
-            $student_wallet,
-            $access_token,
-            $amount_to_pay,
-            "Shabaha learning reward - {$points_to_convert} points"
-        );
-        
-        if (!$incoming_payment) {
-            $wpdb->update(
-                $wpdb->prefix . 'sbh_transactions',
-                ['status' => 'failed'],
-                ['id' => $transaction_id]
-            );
-            
-            return [
-                'success' => false,
-                'message' => 'Failed to create incoming payment'
-            ];
-        }
-        
-        // Create outgoing payment from funder
-        $payment_result = $this->api->create_outgoing_payment(
-            $funder->wallet_address,
-            $access_token,
-            $amount_to_pay,
-            $incoming_payment['id'],
-            "Shabaha funding payout to student #{$user_id}"
-        );
-        
-        if (!$payment_result) {
-            $wpdb->update(
-                $wpdb->prefix . 'sbh_transactions',
-                ['status' => 'failed'],
-                ['id' => $transaction_id]
-            );
-            
-            return [
-                'success' => false,
-                'message' => 'Payment failed. Please try again.'
-            ];
-        }
-        
-        // Update transaction with Interledger TX ID
-        $wpdb->update(
-            $wpdb->prefix . 'sbh_transactions',
-            [
-                'interledger_tx_id' => $payment_result['id'],
-                'status' => 'completed'
-            ],
-            ['id' => $transaction_id],
-            ['%s', '%s'],
-            ['%d']
-        );
-        
-        // Update pool remaining amount
-        $wpdb->query($wpdb->prepare(
-            "UPDATE {$wpdb->prefix}sbh_funding_pools 
-            SET remaining_amount = remaining_amount - %f 
-            WHERE id = %d",
-            $amount_to_pay,
-            $pool_id
-        ));
-        
-        // Log the conversion
-        error_log("SHB: Converted {$points_to_convert} points to \${$amount_to_pay} for user {$user_id}");
-        
+    // Validate user has wallet
+    if (!$this->wallet_manager->user_has_wallet($user_id)) {
         return [
-            'success' => true,
-            'message' => "Successfully converted {$points_to_convert} points to \${$amount_to_pay}!",
-            'transaction_id' => $transaction_id,
-            'amount' => $amount_to_pay,
-            'interledger_tx_id' => $payment_result['id']
+            'success' => false,
+            'message' => 'Please set up your Interledger wallet address first'
         ];
     }
     
+    // Get conversion details
+    $payout_info = $this->calculate_available_payout($user_id, $pool_id);
+    
+    if (!$payout_info['can_convert']) {
+        return [
+            'success' => false,
+            'message' => $payout_info['reason'] ?? 'Cannot convert points at this time'
+        ];
+    }
+    
+    // Validate points to convert
+    if ($points_to_convert > $payout_info['points_available']) {
+        return [
+            'success' => false,
+            'message' => 'Insufficient points available for conversion'
+        ];
+    }
+    
+    // Get pool with grant information
+    $pool = $wpdb->get_row($wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}sbh_funding_pools WHERE id = %d",
+        $pool_id
+    ));
+    
+    if (!$pool) {
+        return [
+            'success' => false,
+            'message' => 'Funding pool not found'
+        ];
+    }
+    
+    // Verify pool has grant information
+    if (!$pool->continue_access_token || !$pool->continue_uri || !$pool->incoming_payment_id) {
+        return [
+            'success' => false,
+            'message' => 'Pool is missing authorization information. Please contact administrator.'
+        ];
+    }
+    
+    // Calculate amount
+    $amount_to_pay = $points_to_convert * $pool->points_to_currency_rate;
+    
+    // Create transaction record
+    $transaction_id = $wpdb->insert(
+        $wpdb->prefix . 'sbh_transactions',
+        [
+            'user_id' => $user_id,
+            'pool_id' => $pool_id,
+            'points_converted' => $points_to_convert,
+            'amount_paid' => $amount_to_pay,
+            'currency' => 'USD',
+            'status' => 'pending'
+        ],
+        ['%d', '%d', '%d', '%f', '%s', '%s']
+    );
+    
+    if (!$transaction_id) {
+        return [
+            'success' => false,
+            'message' => 'Failed to create transaction record'
+        ];
+    }
+    
+    // Get student info
+    $student = get_userdata($user_id);
+    $student_wallet = $this->wallet_manager->get_user_wallet($user_id);
+    $student_phone = get_user_meta($user_id, 'sbh_phone_number', true) ?: 'N/A';
+    
+    // Prepare disbursement data
+    $disbursement_data = [
+        'continueAccessToken' => $pool->continue_access_token,
+        'continueUri' => $pool->continue_uri,
+        'incomingPaymentId' => $pool->incoming_payment_id,
+        'id' => (string)$transaction_id,
+        'debitAmount' => (string)round($amount_to_pay * 100), // Convert to cents
+        'studentId' => $user_id,
+        'accountNumber' => $user_id,
+        'currencyCode' => 'USD',
+        'externalId' => 'SHB-' . str_pad($transaction_id, 6, '0', STR_PAD_LEFT),
+        'StudentName' => $student->display_name,
+        'phoneNumber' => $student_phone,
+        'studentWalletAddress' => $student_wallet,
+        'comment' => "Shabaha: {$points_to_convert} points redeemed for \${$amount_to_pay}"
+    ];
+    
+    // Call disbursement API
+    $result = $this->api->process_disbursement($disbursement_data);
+    
+    if (!$result['success']) {
+        $wpdb->update(
+            $wpdb->prefix . 'sbh_transactions',
+            ['status' => 'failed'],
+            ['id' => $transaction_id],
+            ['%s'],
+            ['%d']
+        );
+        
+        return [
+            'success' => false,
+            'message' => 'Payment failed: ' . ($result['message'] ?? 'Unknown error'),
+            'transaction_id' => $transaction_id
+        ];
+    }
+    
+    // Update transaction as completed
+    $wpdb->update(
+        $wpdb->prefix . 'sbh_transactions',
+        [
+            'interledger_tx_id' => $result['data']['outgoingPaymentId'] ?? $result['data']['disbursementId'] ?? uniqid('SHB-'),
+            'status' => 'completed'
+        ],
+        ['id' => $transaction_id],
+        ['%s', '%s'],
+        ['%d']
+    );
+    
+    // Update pool remaining amount
+    $wpdb->query($wpdb->prepare(
+        "UPDATE {$wpdb->prefix}sbh_funding_pools 
+        SET remaining_amount = remaining_amount - %f 
+        WHERE id = %d",
+        $amount_to_pay,
+        $pool_id
+    ));
+    
+    // Log success
+    error_log("SHB: Successfully converted {$points_to_convert} points to \${$amount_to_pay} for user {$user_id}. Disbursement ID: {$result['data']['disbursementId']}");
+    
+    return [
+        'success' => true,
+        'message' => "🎉 Successfully converted {$points_to_convert} points to \$" . number_format($amount_to_pay, 2) . "! Money sent to your wallet.",
+        'transaction_id' => $transaction_id,
+        'amount' => $amount_to_pay,
+        'interledger_tx_id' => $result['data']['outgoingPaymentId'] ?? null,
+        'disbursement_id' => $result['data']['disbursementId'] ?? null
+    ];
+}  
     /**
      * Process payout when milestone is reached
      */
