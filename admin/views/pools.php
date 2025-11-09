@@ -90,56 +90,70 @@
             </p>
         </form>
     </div>
-    
     <h2>Existing Funding Pools</h2>
-    <table class="wp-list-table widefat fixed striped">
-        <thead>
-            <tr>
-                <th>ID</th>
-                <th>Funder</th>
-                <th>Course</th>
-                <th>Conversion Rate</th>
-                <th>Total Amount</th>
-                <th>Remaining</th>
-                <th>Status</th>
-                <th>Created</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php if ($pools): ?>
-                <?php foreach ($pools as $pool): ?>
-                    <tr>
-                        <td><?php echo $pool->id; ?></td>
-                        <td><?php echo esc_html($pool->funder_name); ?></td>
-                        <td><?php echo esc_html($pool->course_name); ?></td>
-                        <td>$<?php echo number_format($pool->points_to_currency_rate, 4); ?> / point</td>
-                        <td>$<?php echo number_format($pool->total_pool_amount, 2); ?></td>
-                        <td>
-                            $<?php echo number_format($pool->remaining_amount, 2); ?>
-                            <small>(<?php echo round(($pool->remaining_amount / $pool->total_pool_amount) * 100); ?>%)</small>
-                        </td><td>
-    <?php if ($pool->status === 'pending_auth'): ?>
-        <span style="background: #ffc107; color: #000; padding: 4px 12px; border-radius: 12px; font-size: 12px;">
-            Pending Authorization
-        </span>
-        <br>
-        <small><a href="<?php echo admin_url('admin.php?page=shabaha-pools&authorize_pool=' . $pool->id); ?>">
-            Authorize Now
-        </a></small>
-    <?php else: ?>
-        <span class="sbh-status sbh-status-<?php echo $pool->status; ?>">
-            <?php echo ucfirst($pool->status); ?>
-        </span>
-    <?php endif; ?>
-</td>
-                        <td><?php echo date('Y-m-d', strtotime($pool->created_at)); ?></td>
-                    </tr>
-                <?php endforeach; ?>
-            <?php else: ?>
+<table class="wp-list-table widefat fixed striped">
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Funder</th>
+            <th>Course</th>
+            <th>Conversion Rate</th>
+            <th>Total Amount</th>
+            <th>Remaining</th>
+            <th>Status</th>
+            <th>Actions</th>
+            <th>Created</th>
+        </tr>
+    </thead>
+    <tbody>
+        <?php if ($pools): ?>
+            <?php foreach ($pools as $pool): ?>
                 <tr>
-                    <td colspan="8">No funding pools yet. Create your first pool above!</td>
+                    <td><?php echo $pool->id; ?></td>
+                    <td><?php echo esc_html($pool->funder_name); ?></td>
+                    <td><?php echo esc_html($pool->course_name); ?></td>
+                    <td>$<?php echo number_format($pool->points_to_currency_rate, 4); ?> / point</td>
+                    <td>$<?php echo number_format($pool->total_pool_amount, 2); ?></td>
+                    <td>
+                        $<?php echo number_format($pool->remaining_amount, 2); ?>
+                        <small>(<?php echo round(($pool->remaining_amount / $pool->total_pool_amount) * 100); ?>%)</small>
+                    </td>
+                    <td>
+                        <?php if ($pool->status === 'pending_auth'): ?>
+                            <span style="background: #ffc107; color: #000; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 500;">
+                                ⏳ Pending Authorization
+                            </span>
+                        <?php elseif ($pool->status === 'active'): ?>
+                            <span style="background: #28a745; color: #fff; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 500;">
+                                ✓ Active
+                            </span>
+                        <?php else: ?>
+                            <span style="background: #6c757d; color: #fff; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 500;">
+                                <?php echo ucfirst($pool->status); ?>
+                            </span>
+                        <?php endif; ?>
+                    </td>
+                    <td>
+                        <?php if ($pool->status === 'pending_auth'): ?>
+                            <a href="<?php echo admin_url('admin.php?page=shabaha-pools&authorize_pool=' . $pool->id); ?>" 
+                               class="button button-primary button-small"
+                               style="background: #2271b1;">
+                                🔐 Authorize Now
+                            </a>
+                        <?php elseif ($pool->status === 'active'): ?>
+                            <span style="color: #28a745; font-size: 12px;">✓ Authorized</span>
+                        <?php endif; ?>
+                    </td>
+                    <td><?php echo date('Y-m-d', strtotime($pool->created_at)); ?></td>
                 </tr>
-            <?php endif; ?>
-        </tbody>
-    </table>
+            <?php endforeach; ?>
+        <?php else: ?>
+            <tr>
+                <td colspan="9" style="text-align: center; padding: 40px;">
+                    No funding pools yet. Create your first pool above!
+                </td>
+            </tr>
+        <?php endif; ?>
+    </tbody>
+</table>
 </div>
