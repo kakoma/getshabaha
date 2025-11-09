@@ -6,7 +6,7 @@ class SHB_Open_Payments_API {
     private $base_url;
     
     public function __construct() {
-        $this->base_url = 'https://076d0638a607.ngrok-free.app/kanzu';
+        $this->base_url = 'http://localhost:3000/kanzu';    
     }
     
     /**
