@@ -160,11 +160,18 @@ public function render_pools() {
             $pool_id
         ));
         
+            
+    // ADD DEBUGGING
+    error_log('SHB: Authorize pool request. Pool ID: ' . $pool_id);
+    error_log('SHB: Pool data: ' . print_r($pool, true));
+    
         if ($pool && $pool->grant_redirect_url) {
+                    error_log('SHB: Redirecting to: ' . $pool->grant_redirect_url);
             // Redirect to Interledger authorization
             wp_redirect($pool->grant_redirect_url);
             exit;
         } else {
+                    error_log('SHB: No grant_redirect_url found for pool ' . $pool_id);
             echo '<div class="notice notice-error"><p>Authorization URL not found</p></div>';
         }
     }
